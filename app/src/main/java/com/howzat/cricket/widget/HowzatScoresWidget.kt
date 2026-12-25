@@ -199,7 +199,11 @@ class HowzatScoresWidget : GlanceAppWidget() {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No matches for ${activeFilter.label}. Tap All to view fixtures.",
+                        text = if (activeFilter == WidgetFilter.ALL) {
+                            "Open Howzat to connect your live CricketData.org API key."
+                        } else {
+                            "No matches for ${activeFilter.label}. Tap All or Refresh."
+                        },
                         style = TextStyle(
                             color = SecondaryInk,
                             fontSize = 12.sp

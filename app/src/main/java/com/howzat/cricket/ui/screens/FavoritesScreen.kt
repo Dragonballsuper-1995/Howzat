@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -29,8 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,14 +37,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.howzat.cricket.data.model.Team
-import com.howzat.cricket.ui.glass.GlassButtonGroup
-import com.howzat.cricket.ui.glass.GlassCard
-import com.howzat.cricket.ui.glass.liquidGlass
+import com.howzat.cricket.ui.glass.ExpressiveContentCard
 import com.howzat.cricket.ui.theme.LocalHowzatColors
 import com.howzat.cricket.ui.theme.ThemeMode
 import com.howzat.cricket.widget.HowzatScoresWidgetReceiver
@@ -57,47 +54,45 @@ fun FavoritesScreen(
     teams: List<Team>,
     favoriteTeamIds: Set<String>,
     themeMode: ThemeMode,
-    simulatorEnabled: Boolean,
     apiKey: String,
+    baseUrl: String,
     onToggleTeam: (String) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onSimulatorToggle: (Boolean) -> Unit,
-    onApiKeySave: (String) -> Unit,
+    onSaveApiConfig: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val extras = LocalHowzatColors.current
+    val colorScheme = MaterialTheme.colorScheme
     var apiKeyDraft by remember(apiKey) { mutableStateOf(apiKey) }
+    var baseUrlDraft by remember(baseUrl) { mutableStateOf(baseUrl) }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 76.dp, // Clear floating glass header
+            bottom = 112.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Widget Quick-Add
         item {
-            Column {
-                Text("Favorites & Studio", style = MaterialTheme.typography.headlineLarge, color = extras.inkPrimary)
-                Text("Personalize feeds, liquid glass theme & widgets", style = MaterialTheme.typography.bodyMedium, color = extras.inkSecondary)
-            }
-        }
-
-        // Pin Widget Quick-Add Card
-        item {
-            GlassCard(
-                elevated = true,
-                accentGlow = extras.liveAccent,
+            ExpressiveContentCard(
+                accentBorder = colorScheme.primary,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Widgets, contentDescription = null, tint = extras.liveAccent)
+                        Icon(Icons.Rounded.Widgets, contentDescription = null, tint = colorScheme.primary)
                         Spacer(Modifier.width(10.dp))
                         Text("Scrollable Home Screen Widget", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
                     }
                     Text(
-                        text = "Add the resizable Howzat Live Scores widget to your home screen to scroll through every match with All / Live / Favs filters and one-tap refresh.",
+                        text = "Add the resizable Howzat widget to scroll through every live match with All / Live / Favs filters and one-tap refresh.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = extras.inkSecondary
                     )
@@ -111,54 +106,46 @@ fun FavoritesScreen(
                                 } else {
                                     Toast.makeText(context, "Long-press your home screen to add Howzat widget.", Toast.LENGTH_SHORT).show()
                                 }
-                            } else {
-                                Toast.makeText(context, "Long-press your home screen to add Howzat widget.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(99.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = extras.liveAccent),
+                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Add Widget to Home Screen",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (extras.isDark) Color(0xFF060A11) else Color.White
-                        )
+                        Text("Add Widget to Home Screen", fontWeight = FontWeight.ExtraBold, color = colorScheme.onPrimary)
                     }
                 }
             }
         }
 
-        // Favorite Teams Picker
+        // Theme selector
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            ExpressiveContentCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Follow Teams", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
-                    Text(
-                        text = "Pinned teams automatically float to the top of Matches & the widget Favs tab.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extras.inkTertiary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Text("MaterialGlass Atmosphere", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        teams.forEach { team ->
-                            val selected = team.id in favoriteTeamIds
+                        listOf(
+                            ThemeMode.SYSTEM to "System",
+                            ThemeMode.DARK to "Night",
+                            ThemeMode.LIGHT to "Daylight"
+                        ).forEach { (mode, label) ->
+                            val selected = mode == themeMode
                             Box(
                                 modifier = Modifier
-                                    .liquidGlass(
-                                        cornerRadius = 99.dp,
-                                        tintColor = if (selected) Color(team.primaryColorHex).copy(alpha = 0.40f) else null,
-                                        accentGlow = if (selected) Color(team.primaryColorHex) else null
-                                    )
-                                    .clickable { onToggleTeam(team.id) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (selected) colorScheme.primary else colorScheme.primaryContainer)
+                                    .clickable { onThemeModeChange(mode) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (selected) "★ ${team.code}" else team.code,
+                                    text = label,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) Color.White else extras.inkSecondary
+                                    color = if (selected) colorScheme.onPrimary else colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -167,49 +154,38 @@ fun FavoritesScreen(
             }
         }
 
-        // Theme Mode
+        // Live API Config (zero mock data)
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            ExpressiveContentCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Liquid Glass Atmosphere", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
-                    GlassButtonGroup(
-                        options = listOf("System", "Night", "Daylight"),
-                        selectedIndex = ThemeMode.entries.indexOf(themeMode),
-                        onSelected = { onThemeModeChange(ThemeMode.entries[it]) }
+                    Text("Live Cricket API Connection", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
+                    Text(
+                        text = "Howzat uses only real live data from CricketData.org (or any CricAPI-compatible endpoint). No mock data or simulation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.inkTertiary
                     )
-                }
-            }
-        }
-
-        // Live Simulator & Hybrid API
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Built-in Live Simulator", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
-                            Text("Ticks ball-by-ball updates every 4s", style = MaterialTheme.typography.bodySmall, color = extras.inkTertiary)
-                        }
-                        Switch(
-                            checked = simulatorEnabled,
-                            onCheckedChange = onSimulatorToggle,
-                            colors = SwitchDefaults.colors(checkedTrackColor = extras.liveAccent)
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Optional Live Cricket API Key", style = MaterialTheme.typography.titleSmall, color = extras.inkSecondary)
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        placeholder = { Text("Paste CricAPI / CricketData key (optional)", color = extras.inkTertiary) },
+                        label = { Text("API Key") },
                         singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = extras.liveAccent,
+                            focusedBorderColor = colorScheme.primary,
+                            unfocusedBorderColor = extras.subtleDivider,
+                            focusedTextColor = extras.inkPrimary,
+                            unfocusedTextColor = extras.inkPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = baseUrlDraft,
+                        onValueChange = { baseUrlDraft = it },
+                        label = { Text("Base URL") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colorScheme.primary,
                             unfocusedBorderColor = extras.subtleDivider,
                             focusedTextColor = extras.inkPrimary,
                             unfocusedTextColor = extras.inkPrimary
@@ -218,13 +194,46 @@ fun FavoritesScreen(
                     )
                     Button(
                         onClick = {
-                            onApiKeySave(apiKeyDraft)
-                            Toast.makeText(context, "API key preference saved", Toast.LENGTH_SHORT).show()
+                            onSaveApiConfig(apiKeyDraft, baseUrlDraft)
+                            Toast.makeText(context, "Live feed updated", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(99.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Save Key")
+                        Text("Save & Refresh", color = colorScheme.onPrimary)
+                    }
+                }
+            }
+        }
+
+        // Favorite Teams from real live feed
+        if (teams.isNotEmpty()) {
+            item {
+                ExpressiveContentCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Follow Teams", style = MaterialTheme.typography.titleMedium, color = extras.inkPrimary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            teams.forEach { team ->
+                                val selected = team.id in favoriteTeamIds
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(if (selected) Color(team.primaryColorHex) else colorScheme.surfaceContainerHighest)
+                                        .clickable { onToggleTeam(team.id) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = if (selected) "★ ${team.code}" else team.code,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) Color.White else extras.inkSecondary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -1,10 +1,6 @@
 package com.howzat.cricket.ui.theme
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,11 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class ThemeMode {
     SYSTEM, DARK, LIGHT
@@ -40,10 +33,6 @@ data class HowzatExtraColors(
     val sixAccent: Color,
     val wicketAccent: Color,
     val upcomingAccent: Color,
-    val glassSurface: Color,
-    val glassElevated: Color,
-    val glassBorderTop: Color,
-    val glassBorderBottom: Color,
     val subtleDivider: Color,
     val inkPrimary: Color,
     val inkSecondary: Color,
@@ -58,10 +47,6 @@ val LocalHowzatColors = staticCompositionLocalOf {
         sixAccent = SixAmber,
         wicketAccent = WicketCoral,
         upcomingAccent = UpcomingViolet,
-        glassSurface = ObsidianGlassTint,
-        glassElevated = Color(0x2BFFFFFF),
-        glassBorderTop = Color(0x55FFFFFF),
-        glassBorderBottom = Color(0x14FFFFFF),
         subtleDivider = Color(0x1FFFFFFF),
         inkPrimary = InkLightPrimary,
         inkSecondary = InkLightSecondary,
@@ -69,43 +54,54 @@ val LocalHowzatColors = staticCompositionLocalOf {
     )
 }
 
+/**
+ * Single cohesive Material 3 Expressive color family (emerald-pitch seed),
+ * matching Rahkeen/MaterialGlass's rule:
+ * "containerColor becomes the glass tint at ~75% alpha; primary is the accent."
+ */
 private val StadiumNightScheme = darkColorScheme(
-    primary = LiveEmerald,
-    onPrimary = ObsidianBase,
-    primaryContainer = Color(0xFF0A3A2A),
-    onPrimaryContainer = Color(0xFF9DF7D2),
-    secondary = FourSky,
-    onSecondary = ObsidianBase,
-    tertiary = SixAmber,
-    onTertiary = ObsidianBase,
-    error = WicketCoral,
+    primary = Color(0xFF16E39A),
+    onPrimary = Color(0xFF003823),
+    primaryContainer = Color(0xFF0B3B2B),
+    onPrimaryContainer = Color(0xFFA6F9D8),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF00354A),
+    tertiary = Color(0xFFFFB830),
+    onTertiary = Color(0xFF422C00),
+    error = Color(0xFFFF4D6D),
     onError = Color.White,
-    background = ObsidianBase,
-    onBackground = InkLightPrimary,
-    surface = ObsidianSurface,
-    onSurface = InkLightPrimary,
-    surfaceVariant = ObsidianElevated,
-    onSurfaceVariant = InkLightSecondary,
+    background = Color(0xFF070C13),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0A111B),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceContainer = Color(0xFF111A26),
+    surfaceContainerHigh = Color(0xFF162131),
+    surfaceContainerHighest = Color(0xFF1E2B3E),
+    surfaceVariant = Color(0xFF1A2535),
+    onSurfaceVariant = Color(0xFFCBD5E1),
     outline = Color(0x33FFFFFF)
 )
 
 private val FrostedDaylightScheme = lightColorScheme(
-    primary = LiveEmeraldDark,
+    primary = Color(0xFF0A8754),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFC8F5E0),
-    onPrimaryContainer = Color(0xFF043B23),
-    secondary = FourSkyDeep,
+    primaryContainer = Color(0xFFC2F2DA),
+    onPrimaryContainer = Color(0xFF033821),
+    secondary = Color(0xFF0284C7),
     onSecondary = Color.White,
-    tertiary = SixAmberDeep,
+    tertiary = Color(0xFFD97706),
     onTertiary = Color.White,
-    error = WicketCoralDeep,
+    error = Color(0xFFBE123C),
     onError = Color.White,
-    background = AlabasterBase,
-    onBackground = InkDarkPrimary,
-    surface = AlabasterSurface,
-    onSurface = InkDarkPrimary,
+    background = Color(0xFFF0F6F3),
+    onBackground = Color(0xFF0B1220),
+    surface = Color(0xFFF5FAF7),
+    onSurface = Color(0xFF0B1220),
+    surfaceContainer = Color(0xFFE7F0EC),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFDBE6E1),
     surfaceVariant = Color(0xFFE0EBE6),
-    onSurfaceVariant = InkDarkSecondary,
+    onSurfaceVariant = Color(0xFF334155),
     outline = Color(0x220B1220)
 )
 
@@ -128,7 +124,23 @@ fun HowzatTheme(
         ThemeMode.LIGHT -> false
     }
 
-    val colorScheme = if (isDark) StadiumNightScheme else FrostedDaylightScheme
+    val target = if (isDark) StadiumNightScheme else FrostedDaylightScheme
+    val animSpec = tween<Color>(durationMillis = 360)
+
+    // Animate every color role when switching themes (MaterialGlass rule)
+    val animatedScheme = target.copy(
+        primary = animateColorAsState(target.primary, animSpec, label = "primary").value,
+        onPrimary = animateColorAsState(target.onPrimary, animSpec, label = "onPrimary").value,
+        primaryContainer = animateColorAsState(target.primaryContainer, animSpec, label = "primaryContainer").value,
+        onPrimaryContainer = animateColorAsState(target.onPrimaryContainer, animSpec, label = "onPrimaryContainer").value,
+        background = animateColorAsState(target.background, animSpec, label = "background").value,
+        surface = animateColorAsState(target.surface, animSpec, label = "surface").value,
+        surfaceContainer = animateColorAsState(target.surfaceContainer, animSpec, label = "surfaceContainer").value,
+        surfaceContainerHigh = animateColorAsState(target.surfaceContainerHigh, animSpec, label = "surfaceContainerHigh").value,
+        onBackground = animateColorAsState(target.onBackground, animSpec, label = "onBackground").value,
+        onSurface = animateColorAsState(target.onSurface, animSpec, label = "onSurface").value
+    )
+
     val extras = if (isDark) {
         HowzatExtraColors(
             isDark = true,
@@ -137,10 +149,6 @@ fun HowzatTheme(
             sixAccent = SixAmber,
             wicketAccent = WicketCoral,
             upcomingAccent = UpcomingViolet,
-            glassSurface = Color(0x1EFFFFFF),
-            glassElevated = Color(0x2EFFFFFF),
-            glassBorderTop = Color(0x5AFFFFFF),
-            glassBorderBottom = Color(0x14FFFFFF),
             subtleDivider = Color(0x1EFFFFFF),
             inkPrimary = InkLightPrimary,
             inkSecondary = InkLightSecondary,
@@ -154,11 +162,7 @@ fun HowzatTheme(
             sixAccent = SixAmberDeep,
             wicketAccent = WicketCoralDeep,
             upcomingAccent = UpcomingVioletDeep,
-            glassSurface = Color(0xB8FFFFFF),
-            glassElevated = Color(0xDCFFFFFF),
-            glassBorderTop = Color(0xF5FFFFFF),
-            glassBorderBottom = Color(0x550B1220),
-            subtleDivider = Color(0x140B1220),
+            subtleDivider = Color(0x160B1220),
             inkPrimary = InkDarkPrimary,
             inkSecondary = InkDarkSecondary,
             inkTertiary = InkDarkTertiary
@@ -167,7 +171,7 @@ fun HowzatTheme(
 
     CompositionLocalProvider(LocalHowzatColors provides extras) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = animatedScheme,
             typography = HowzatTypography,
             shapes = HowzatShapes,
             content = content
@@ -176,97 +180,31 @@ fun HowzatTheme(
 }
 
 /**
- * Animated ambient stadium mesh behind all Liquid Glass surfaces so refraction,
- * specular highlights, and frosted translucency always feel alive and reactive.
+ * Signature MaterialGlass dot-grid backdrop (24dp spacing) so users clearly see
+ * the floating Liquid Glass controls refract & bend the surface beneath them.
  */
 @Composable
-fun StadiumAmbientBackground(
+fun StadiumDotGridBackground(
     modifier: Modifier = Modifier,
-    accentColor: Color = LocalHowzatColors.current.liveAccent,
-    secondaryAccent: Color = LocalHowzatColors.current.fourAccent,
     content: @Composable () -> Unit
 ) {
-    val extras = LocalHowzatColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "ambientMesh")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 16000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "meshPhase"
-    )
+    val bgColor = MaterialTheme.colorScheme.background
+    val dotColor = MaterialTheme.colorScheme.primary.copy(alpha = if (LocalHowzatColors.current.isDark) 0.14f else 0.12f)
 
     Box(modifier = modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Base stadium canvas
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = if (extras.isDark) {
-                        listOf(Color(0xFF050911), Color(0xFF0A1322), Color(0xFF070B14))
-                    } else {
-                        listOf(Color(0xFFE7F2EC), Color(0xFFF3F7F5), Color(0xFFE5EEF5))
-                    }
-                )
-            )
-
-            // Breathing emerald/primary orb (top-left floodlight)
-            val orb1 = Offset(
-                x = w * (0.20f + 0.14f * cos(phase)),
-                y = h * (0.14f + 0.08f * sin(phase))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = if (extras.isDark) 0.24f else 0.18f),
-                        Color.Transparent
-                    ),
-                    center = orb1,
-                    radius = w * 0.85f
-                ),
-                radius = w * 0.85f,
-                center = orb1
-            )
-
-            // Breathing secondary sky/blue orb (mid-right floodlight)
-            val orb2 = Offset(
-                x = w * (0.86f + 0.10f * sin(phase + 1.4f)),
-                y = h * (0.42f + 0.12f * cos(phase + 0.8f))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        secondaryAccent.copy(alpha = if (extras.isDark) 0.18f else 0.14f),
-                        Color.Transparent
-                    ),
-                    center = orb2,
-                    radius = w * 0.78f
-                ),
-                radius = w * 0.78f,
-                center = orb2
-            )
-
-            // Warm subtle amber bottom-left glow
-            val orb3 = Offset(
-                x = w * (0.22f + 0.12f * sin(phase + 2.8f)),
-                y = h * (0.84f + 0.06f * cos(phase + 2.0f))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        extras.sixAccent.copy(alpha = if (extras.isDark) 0.12f else 0.10f),
-                        Color.Transparent
-                    ),
-                    center = orb3,
-                    radius = w * 0.70f
-                ),
-                radius = w * 0.70f,
-                center = orb3
-            )
+            drawRect(color = bgColor)
+            val spacing = 24.dp.toPx()
+            val radius = 1.6.dp.toPx()
+            var y = spacing / 2f
+            while (y < size.height) {
+                var x = spacing / 2f
+                while (x < size.width) {
+                    drawCircle(color = dotColor, radius = radius, center = Offset(x, y))
+                    x += spacing
+                }
+                y += spacing
+            }
         }
         content()
     }

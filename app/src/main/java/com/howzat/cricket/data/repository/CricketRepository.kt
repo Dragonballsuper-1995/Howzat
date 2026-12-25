@@ -1,21 +1,20 @@
 package com.howzat.cricket.data.repository
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.howzat.cricket.BuildConfig
 import com.howzat.cricket.data.api.CricketApiAdapter
-import com.howzat.cricket.data.api.PlaceholderCricketApiAdapter
-import com.howzat.cricket.data.local.SeedData
+import com.howzat.cricket.data.api.CricketDataApiClient
 import com.howzat.cricket.data.model.CricketMatch
+import com.howzat.cricket.data.model.Innings
 import com.howzat.cricket.data.model.MatchFilter
 import com.howzat.cricket.data.model.MatchStatus
 import com.howzat.cricket.data.model.Player
 import com.howzat.cricket.data.model.Team
 import com.howzat.cricket.data.model.WidgetFilter
-import com.howzat.cricket.data.simulator.LiveMatchSimulator
 import com.howzat.cricket.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,15 +24,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val Context.dataStore by preferencesDataStore(name = "howzat_prefs")
 
+sealed interface LiveFeedState {
+    data object NeedsApiKey : LiveFeedState
+    data object Loading : LiveFeedState
+    data class Live(val updatedAtMs: Long, val matchCount: Int) : LiveFeedState
+    data class Error(val message: String) : LiveFeedState
+}
+
+/**
+ * 100% live data repository — NO mock seed data, NO simulation.
+ */
 class CricketRepository private constructor(
     private val appContext: Context,
-    private val simulator: LiveMatchSimulator = LiveMatchSimulator(),
-    private val apiAdapter: CricketApiAdapter = PlaceholderCricketApiAdapter()
+    private val apiAdapter: CricketApiAdapter = CricketDataApiClient()
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -42,17 +49,29 @@ class CricketRepository private constructor(
         val FAVORITE_TEAM_IDS = stringSetPreferencesKey("favorite_team_ids")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val WIDGET_FILTER = stringPreferencesKey("widget_filter")
-        val SIMULATOR_ENABLED = booleanPreferencesKey("simulator_enabled")
         val API_KEY = stringPreferencesKey("api_key")
+        val BASE_URL = stringPreferencesKey("api_base_url")
     }
 
-    private val _matches = MutableStateFlow(SeedData.initialMatches)
+    private val _matches = MutableStateFlow<List<CricketMatch>>(emptyList())
     val matches: StateFlow<List<CricketMatch>> = _matches.asStateFlow()
 
-    private val _favoriteMatchIds = MutableStateFlow(setOf("m_ind_aus"))
+    private val _feedState = MutableStateFlow<LiveFeedState>(LiveFeedState.NeedsApiKey)
+    val feedState: StateFlow<LiveFeedState> = _feedState.asStateFlow()
+
+    private val _teams = MutableStateFlow<List<Team>>(emptyList())
+    val teams: StateFlow<List<Team>> = _teams.asStateFlow()
+
+    private val _squadCache = MutableStateFlow<Map<String, List<Player>>>(emptyMap())
+    val squadCache: StateFlow<Map<String, List<Player>>> = _squadCache.asStateFlow()
+
+    private val _scorecardCache = MutableStateFlow<Map<String, List<Innings>>>(emptyMap())
+    val scorecardCache: StateFlow<Map<String, List<Innings>>> = _scorecardCache.asStateFlow()
+
+    private val _favoriteMatchIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteMatchIds: StateFlow<Set<String>> = _favoriteMatchIds.asStateFlow()
 
-    private val _favoriteTeamIds = MutableStateFlow(setOf("ind", "mi"))
+    private val _favoriteTeamIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteTeamIds: StateFlow<Set<String>> = _favoriteTeamIds.asStateFlow()
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -61,19 +80,19 @@ class CricketRepository private constructor(
     private val _widgetFilter = MutableStateFlow(WidgetFilter.ALL)
     val widgetFilter: StateFlow<WidgetFilter> = _widgetFilter.asStateFlow()
 
-    private val _simulatorEnabled = MutableStateFlow(true)
-    val simulatorEnabled: StateFlow<Boolean> = _simulatorEnabled.asStateFlow()
-
-    private val _apiKey = MutableStateFlow("")
+    private val _apiKey = MutableStateFlow(BuildConfig.DEFAULT_CRICAPI_KEY)
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
 
-    val teams: List<Team> = SeedData.allTeams
-    val players: List<Player> = SeedData.allPlayers
+    private val _baseUrl = MutableStateFlow(CricketApiAdapter.DEFAULT_BASE_URL)
+    val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
 
     init {
         scope.launch {
             loadPreferences()
-            startSimulatorLoop()
+            if (_apiKey.value.isNotBlank()) {
+                refreshNow()
+            }
+            startPollingLoop()
         }
     }
 
@@ -88,48 +107,70 @@ class CricketRepository private constructor(
             prefs[Keys.WIDGET_FILTER]?.let { f ->
                 _widgetFilter.value = runCatching { WidgetFilter.valueOf(f) }.getOrDefault(WidgetFilter.ALL)
             }
-            prefs[Keys.SIMULATOR_ENABLED]?.let { _simulatorEnabled.value = it }
-            prefs[Keys.API_KEY]?.let { _apiKey.value = it }
+            prefs[Keys.API_KEY]?.takeIf { it.isNotBlank() }?.let { _apiKey.value = it }
+            prefs[Keys.BASE_URL]?.takeIf { it.isNotBlank() }?.let { _baseUrl.value = it }
         }
     }
 
-    private suspend fun startSimulatorLoop() {
+    private suspend fun startPollingLoop() {
         while (true) {
-            delay(4000L)
-            if (_simulatorEnabled.value) {
-                tickAllLiveMatches()
+            delay(60_000L) // Respect free-tier live API quotas while polling fresh scores
+            if (_apiKey.value.isNotBlank()) {
+                refreshNow()
             }
         }
-    }
-
-    fun tickAllLiveMatches() {
-        val current = _matches.value
-        val updated = current.map { match ->
-            if (match.status == MatchStatus.LIVE) simulator.tickMatch(match) else match
-        }
-        _matches.value = updated
     }
 
     suspend fun refreshNow() {
-        val key = _apiKey.value
-        if (key.isNotBlank()) {
-            val remote = apiAdapter.fetchLiveMatches(key)
-            if (remote.isSuccess) {
-                val list = remote.getOrNull()
-                if (!list.isNullOrEmpty()) {
-                    _matches.value = list
-                    return
+        val key = _apiKey.value.trim()
+        if (key.isBlank()) {
+            _matches.value = emptyList()
+            _teams.value = emptyList()
+            _feedState.value = LiveFeedState.NeedsApiKey
+            return
+        }
+
+        _feedState.value = LiveFeedState.Loading
+        val result = apiAdapter.fetchCurrentMatches(key, _baseUrl.value)
+        result.fold(
+            onSuccess = { liveMatches ->
+                _matches.value = liveMatches
+                _teams.value = liveMatches
+                    .flatMap { listOf(it.homeTeam, it.awayTeam) }
+                    .distinctBy { it.id }
+                    .sortedBy { it.name }
+                _feedState.value = LiveFeedState.Live(
+                    updatedAtMs = System.currentTimeMillis(),
+                    matchCount = liveMatches.size
+                )
+            },
+            onFailure = { err ->
+                _feedState.value = LiveFeedState.Error(
+                    err.message ?: "Unable to fetch live cricket scores"
+                )
+            }
+        )
+    }
+
+    suspend fun loadMatchDetails(matchId: String) {
+        val key = _apiKey.value.trim()
+        if (key.isBlank()) return
+
+        if (!_scorecardCache.value.containsKey(matchId)) {
+            apiAdapter.fetchMatchScorecard(key, matchId, _baseUrl.value).onSuccess { innings ->
+                if (innings.isNotEmpty()) {
+                    _scorecardCache.value = _scorecardCache.value + (matchId to innings)
                 }
             }
         }
-        tickAllLiveMatches()
+        if (!_squadCache.value.containsKey(matchId)) {
+            apiAdapter.fetchMatchSquads(key, matchId, _baseUrl.value).onSuccess { squad ->
+                if (squad.isNotEmpty()) {
+                    _squadCache.value = _squadCache.value + (matchId to squad)
+                }
+            }
+        }
     }
-
-    fun getMatchById(matchId: String): CricketMatch? =
-        _matches.value.firstOrNull { it.id == matchId }
-
-    fun filteredMatches(filter: MatchFilter): List<CricketMatch> =
-        filterMatches(_matches.value, filter, _favoriteMatchIds.value, _favoriteTeamIds.value)
 
     fun filteredWidgetMatches(filter: WidgetFilter = _widgetFilter.value): List<CricketMatch> {
         val all = _matches.value
@@ -149,9 +190,7 @@ class CricketRepository private constructor(
             if (!add(matchId)) remove(matchId)
         }
         _favoriteMatchIds.value = next
-        scope.launch {
-            appContext.dataStore.edit { it[Keys.FAVORITE_MATCH_IDS] = next }
-        }
+        scope.launch { appContext.dataStore.edit { it[Keys.FAVORITE_MATCH_IDS] = next } }
     }
 
     fun toggleFavoriteTeam(teamId: String) {
@@ -159,36 +198,30 @@ class CricketRepository private constructor(
             if (!add(teamId)) remove(teamId)
         }
         _favoriteTeamIds.value = next
-        scope.launch {
-            appContext.dataStore.edit { it[Keys.FAVORITE_TEAM_IDS] = next }
-        }
+        scope.launch { appContext.dataStore.edit { it[Keys.FAVORITE_TEAM_IDS] = next } }
     }
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
-        scope.launch {
-            appContext.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
-        }
+        scope.launch { appContext.dataStore.edit { it[Keys.THEME_MODE] = mode.name } }
     }
 
     fun setWidgetFilter(filter: WidgetFilter) {
         _widgetFilter.value = filter
-        scope.launch {
-            appContext.dataStore.edit { it[Keys.WIDGET_FILTER] = filter.name }
-        }
+        scope.launch { appContext.dataStore.edit { it[Keys.WIDGET_FILTER] = filter.name } }
     }
 
-    fun setSimulatorEnabled(enabled: Boolean) {
-        _simulatorEnabled.value = enabled
+    fun saveApiConfig(apiKey: String, baseUrl: String = CricketApiAdapter.DEFAULT_BASE_URL) {
+        val cleanKey = apiKey.trim()
+        val cleanBase = baseUrl.trim().ifBlank { CricketApiAdapter.DEFAULT_BASE_URL }
+        _apiKey.value = cleanKey
+        _baseUrl.value = cleanBase
         scope.launch {
-            appContext.dataStore.edit { it[Keys.SIMULATOR_ENABLED] = enabled }
-        }
-    }
-
-    fun setApiKey(key: String) {
-        _apiKey.value = key.trim()
-        scope.launch {
-            appContext.dataStore.edit { it[Keys.API_KEY] = key.trim() }
+            appContext.dataStore.edit {
+                it[Keys.API_KEY] = cleanKey
+                it[Keys.BASE_URL] = cleanBase
+            }
+            refreshNow()
         }
     }
 

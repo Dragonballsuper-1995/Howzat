@@ -9,9 +9,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -30,14 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.howzat.cricket.data.model.BallEvent
 import com.howzat.cricket.data.model.BallOutcomeType
-import com.howzat.cricket.ui.glass.liquidGlass
-import com.howzat.cricket.ui.theme.HowzatMotion
+import com.howzat.cricket.ui.glass.PressShape
 import com.howzat.cricket.ui.theme.LocalHowzatColors
 import kotlinx.coroutines.delay
 
-/**
- * Dynamic glass pulse burst + celebratory pill + haptic feedback on FOUR, SIX, or WICKET.
- */
 @Composable
 fun EventBurstOverlay(
     event: BallEvent?,
@@ -98,19 +98,15 @@ fun EventBurstOverlay(
 
         AnimatedVisibility(
             visible = active != null,
-            enter = scaleIn(animationSpec = HowzatMotion.bouncy()) + fadeIn(),
+            enter = scaleIn(animationSpec = PressShape.expandOutSpring()) + fadeIn(),
             exit = scaleOut(targetScale = 0.85f) + fadeOut(),
             modifier = Modifier.padding(top = 84.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .liquidGlass(
-                        cornerRadius = 99.dp,
-                        elevated = true,
-                        accentGlow = burstColor,
-                        tintColor = burstColor.copy(alpha = if (extras.isDark) 0.34f else 0.24f),
-                        highlightStrength = 1.3f
-                    )
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(burstColor.copy(alpha = 0.88f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(99.dp))
                     .padding(horizontal = 24.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -120,7 +116,7 @@ fun EventBurstOverlay(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.4.sp
                     ),
-                    color = if (extras.isDark) Color.White else extras.inkPrimary
+                    color = Color.White
                 )
             }
         }
