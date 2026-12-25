@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,11 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsCricket
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,15 +53,15 @@ import com.howzat.cricket.ui.glass.GlassIconButton
 import com.howzat.cricket.ui.glass.GlassScope
 import com.howzat.cricket.ui.glass.MaterialGlassButtonGroup
 import com.howzat.cricket.ui.glass.MaterialGlassFloatingToolbarWithFab
-import com.howzat.cricket.ui.screens.FavoritesScreen
+import com.howzat.cricket.ui.screens.FollowingScreen
 import com.howzat.cricket.ui.screens.MatchDetailScreen
 import com.howzat.cricket.ui.screens.MatchesHubScreen
+import com.howzat.cricket.ui.screens.SettingsScreen
 import com.howzat.cricket.ui.screens.SquadsScreen
+import com.howzat.cricket.ui.theme.BroadcastCanvasBackground
 import com.howzat.cricket.ui.theme.HowzatMotion
 import com.howzat.cricket.ui.theme.HowzatTheme
 import com.howzat.cricket.ui.theme.LocalHowzatColors
-import com.howzat.cricket.ui.theme.StadiumDotGridBackground
-import com.howzat.cricket.ui.theme.ThemeMode
 import com.howzat.cricket.widget.WidgetSync
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,7 +79,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by repository.themeMode.collectAsState()
-            HowzatTheme(themeMode = themeMode) {
+            val accentPalette by repository.accentPalette.collectAsState()
+            HowzatTheme(themeMode = themeMode, accentPalette = accentPalette) {
                 HowzatApp(
                     repository = repository,
                     initialMatchId = deepLinkMatchId,
@@ -118,12 +118,14 @@ private fun HowzatApp(
 
     val matches by repository.matches.collectAsState()
     val feedState by repository.feedState.collectAsState()
+    val quotaInfo by repository.quotaInfo.collectAsState()
     val teams by repository.teams.collectAsState()
     val squadCache by repository.squadCache.collectAsState()
     val scorecardCache by repository.scorecardCache.collectAsState()
     val favoriteMatchIds by repository.favoriteMatchIds.collectAsState()
-    val favoriteTeamIds by repository.favoriteTeamIds.collectAsState()
+    val followedTeams by repository.followedTeams.collectAsState()
     val themeMode by repository.themeMode.collectAsState()
+    val accentPalette by repository.accentPalette.collectAsState()
     val apiKey by repository.apiKey.collectAsState()
     val baseUrl by repository.baseUrl.collectAsState()
 
@@ -140,7 +142,7 @@ private fun HowzatApp(
         }
     }
 
-    LaunchedEffect(matches, favoriteMatchIds, favoriteTeamIds) {
+    LaunchedEffect(matches, favoriteMatchIds, followedTeams) {
         WidgetSync.updateAll(context)
     }
 
@@ -149,8 +151,9 @@ private fun HowzatApp(
     val navItems = remember(liveCount) {
         listOf(
             FloatingNavItem("matches", "Matches", Icons.Rounded.SportsCricket, badgeCount = liveCount),
+            FloatingNavItem("following", "Following", Icons.Rounded.Star),
             FloatingNavItem("squads", "Squads", Icons.Rounded.Groups),
-            FloatingNavItem("favorites", "Studio", Icons.Rounded.Bookmark)
+            FloatingNavItem("settings", "Settings", Icons.Rounded.Settings)
         )
     }
 
@@ -163,14 +166,10 @@ private fun HowzatApp(
         }
     }
 
-    // Authentic 3-layer Rahkeen/MaterialGlass GlassScope:
-    // Layer 1: Scrolling content over 24dp dot-grid backdrop
-    // Layer 2: Single-pass AGSL refracted glass surface (API 33+)
-    // Layer 3: Crisp floating glass headers, filter pills, 64dp toolbar + 56dp FAB
     GlassScope(
         modifier = Modifier.fillMaxSize(),
         backdrop = {
-            StadiumDotGridBackground {
+            BroadcastCanvasBackground {
                 AnimatedContent(
                     targetState = activeMatch,
                     transitionSpec = {
@@ -201,7 +200,7 @@ private fun HowzatApp(
                                 feedState = feedState,
                                 selectedFilter = matchFilter,
                                 favoriteMatchIds = favoriteMatchIds,
-                                favoriteTeamIds = favoriteTeamIds,
+                                followedTeams = followedTeams,
                                 isRefreshing = isRefreshing,
                                 onRefresh = triggerRefresh,
                                 onMatchClick = {
@@ -212,19 +211,27 @@ private fun HowzatApp(
                                 onSaveApiKey = { key -> repository.saveApiConfig(key, baseUrl) }
                             )
 
+                            "following" -> FollowingScreen(
+                                teams = teams,
+                                followedTeams = followedTeams,
+                                onToggleTeamScope = { teamId, scope ->
+                                    repository.toggleTeamFollowScope(teamId, scope)
+                                }
+                            )
+
                             "squads" -> SquadsScreen(
                                 teams = teams,
                                 cachedPlayers = squadCache.values.flatten().distinctBy { it.id }
                             )
 
-                            "favorites" -> FavoritesScreen(
-                                teams = teams,
-                                favoriteTeamIds = favoriteTeamIds,
+                            "settings" -> SettingsScreen(
                                 themeMode = themeMode,
+                                accentPalette = accentPalette,
                                 apiKey = apiKey,
                                 baseUrl = baseUrl,
-                                onToggleTeam = { repository.toggleFavoriteTeam(it) },
+                                quotaInfo = quotaInfo,
                                 onThemeModeChange = { repository.setThemeMode(it) },
+                                onAccentPaletteChange = { repository.setAccentPalette(it) },
                                 onSaveApiConfig = { k, u -> repository.saveApiConfig(k, u) }
                             )
                         }
@@ -233,7 +240,6 @@ private fun HowzatApp(
             }
         },
         floatingOverlay = {
-            // Floating Top MaterialGlass Header Layer
             if (activeMatch != null) {
                 Column(
                     modifier = Modifier
@@ -292,25 +298,13 @@ private fun HowzatApp(
                         Text(
                             text = when (currentTab) {
                                 "matches" -> "Howzat"
+                                "following" -> "Following"
                                 "squads" -> "Squads"
-                                else -> "Studio"
+                                else -> "Settings"
                             },
                             style = MaterialTheme.typography.headlineLarge,
                             color = extras.inkPrimary,
                             modifier = Modifier.weight(1f)
-                        )
-                        GlassIconButton(
-                            id = "header_theme",
-                            icon = if (extras.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Toggle theme",
-                            onClick = {
-                                val next = when (themeMode) {
-                                    ThemeMode.SYSTEM -> ThemeMode.DARK
-                                    ThemeMode.DARK -> ThemeMode.LIGHT
-                                    ThemeMode.LIGHT -> ThemeMode.SYSTEM
-                                }
-                                repository.setThemeMode(next)
-                            }
                         )
                     }
                     if (currentTab == "matches") {
@@ -324,7 +318,6 @@ private fun HowzatApp(
                     }
                 }
 
-                // Floating 64dp MaterialGlass Toolbar + Detached 56dp Refresh FAB
                 MaterialGlassFloatingToolbarWithFab(
                     items = navItems,
                     selectedRoute = currentTab,

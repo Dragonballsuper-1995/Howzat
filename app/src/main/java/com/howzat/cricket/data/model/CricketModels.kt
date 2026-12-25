@@ -9,7 +9,23 @@ enum class MatchFormat(val label: String, val maxOvers: Int) {
     IPL("IPL", 20),
     BBL("BBL", 20),
     PSL("PSL", 20),
-    WPL("WPL", 20)
+    WPL("WPL", 20),
+    DOMESTIC("DOM", 20);
+
+    fun toFollowScope(): FollowScope = when (this) {
+        TEST -> FollowScope.TEST
+        ODI -> FollowScope.ODI
+        T20I -> FollowScope.T20I
+        IPL, BBL, PSL, WPL, DOMESTIC -> FollowScope.DOMESTIC
+    }
+}
+
+enum class FollowScope(val label: String, val shortLabel: String) {
+    ALL("All Formats", "ALL"),
+    TEST("Tests", "TEST"),
+    ODI("ODIs", "ODI"),
+    T20I("T20Is", "T20I"),
+    DOMESTIC("Leagues & Domestic", "LEAGUE")
 }
 
 enum class MatchStatus(val badge: String) {
@@ -22,7 +38,7 @@ enum class MatchFilter(val label: String) {
     ALL("All"),
     LIVE("Live"),
     UPCOMING("Upcoming"),
-    RECENT("Recent")
+    RECENT("Results")
 }
 
 enum class WidgetFilter(val label: String) {
@@ -43,6 +59,18 @@ enum class BallOutcomeType {
 }
 
 @Immutable
+data class ApiQuotaInfo(
+    val hitsToday: Int = 0,
+    val hitsLimit: Int = 100
+)
+
+@Immutable
+data class LiveMatchesResponse(
+    val matches: List<CricketMatch>,
+    val quota: ApiQuotaInfo = ApiQuotaInfo()
+)
+
+@Immutable
 data class Team(
     val id: String,
     val code: String,
@@ -50,7 +78,8 @@ data class Team(
     val shortName: String,
     val primaryColorHex: Long,
     val secondaryColorHex: Long,
-    val isInternational: Boolean
+    val isInternational: Boolean,
+    val logoUrl: String? = null
 )
 
 @Immutable
@@ -138,7 +167,8 @@ data class Innings(
     val bowling: List<BowlingLine>,
     val fallOfWickets: List<String>,
     val wormPoints: List<WormPoint>,
-    val isCurrent: Boolean = false
+    val isCurrent: Boolean = false,
+    val rawScoreText: String? = null
 ) {
     val oversText: String
         get() = "${legalBalls / 6}.${legalBalls % 6}"
@@ -147,7 +177,7 @@ data class Innings(
         get() = if (legalBalls == 0) 0.0 else (runs * 6.0) / legalBalls
 
     val scoreText: String
-        get() = "$runs/$wickets"
+        get() = rawScoreText?.takeIf { it.isNotBlank() } ?: "$runs/$wickets"
 }
 
 @Immutable
@@ -166,7 +196,8 @@ data class CricketMatch(
     val thisOver: List<BallEvent>,
     val commentary: List<BallEvent>,
     val lastBurstEvent: BallEvent? = null,
-    val isFeatured: Boolean = false
+    val isFeatured: Boolean = false,
+    val sortTimestampMs: Long = 0L
 ) {
     val activeInnings: Innings?
         get() = innings.firstOrNull { it.isCurrent } ?: innings.lastOrNull()
@@ -177,8 +208,9 @@ data class CricketMatch(
 
 object ScoreFormatter {
     fun formatScore(innings: Innings?): String {
-        if (innings == null) return "Yet to bat"
-        return "${innings.runs}/${innings.wickets}"
+        if (innings == null) return ""
+        return innings.rawScoreText?.takeIf { it.isNotBlank() }
+            ?: "${innings.runs}/${innings.wickets}"
     }
 
     fun formatOvers(legalBalls: Int): String = "${legalBalls / 6}.${legalBalls % 6} ov"
@@ -186,13 +218,4 @@ object ScoreFormatter {
     fun formatRate(rate: Double): String = String.format(java.util.Locale.US, "%.2f", rate)
 
     fun formatAverage(avg: Double): String = String.format(java.util.Locale.US, "%.1f", avg)
-
-    fun formatRequiredEquation(target: Int, runs: Int, maxBalls: Int, bowledBalls: Int): String {
-        val needed = (target - runs).coerceAtLeast(0)
-        val ballsLeft = (maxBalls - bowledBalls).coerceAtLeast(0)
-        if (needed == 0) return "Target achieved!"
-        if (ballsLeft == 0) return "Innings complete"
-        val rrr = (needed * 6.0) / ballsLeft
-        return "Need $needed off $ballsLeft balls • RRR ${formatRate(rrr)}"
-    }
 }

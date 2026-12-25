@@ -13,8 +13,8 @@ android {
         applicationId = "com.howzat.cricket"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "3.0.0"
 
         val defaultApiKey = (project.findProperty("CRICAPI_KEY") as? String)?.trim().orEmpty()
         buildConfigField("String", "DEFAULT_CRICAPI_KEY", "\"$defaultApiKey\"")
@@ -81,6 +81,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.coil.compose)
 
     debugImplementation(libs.androidx.ui.tooling)
 

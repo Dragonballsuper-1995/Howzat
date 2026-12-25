@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,10 +27,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
 import com.howzat.cricket.data.model.BallEvent
 import com.howzat.cricket.data.model.BallOutcomeType
 import com.howzat.cricket.data.model.MatchStatus
@@ -47,7 +50,7 @@ fun LiveStatusBadge(
         initialValue = 1f,
         targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850),
+            animation = tween(800),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulseAlpha"
@@ -55,16 +58,15 @@ fun LiveStatusBadge(
 
     val badgeColor = when (status) {
         MatchStatus.LIVE -> extras.liveAccent
-        MatchStatus.UPCOMING -> extras.upcomingAccent
+        MatchStatus.UPCOMING -> MaterialTheme.colorScheme.primary
         MatchStatus.COMPLETED -> extras.inkTertiary
     }
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(badgeColor.copy(alpha = if (extras.isDark) 0.18f else 0.14f))
-            .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .background(badgeColor.copy(alpha = if (extras.isDark) 0.16f else 0.10f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (status == MatchStatus.LIVE) {
@@ -80,18 +82,50 @@ fun LiveStatusBadge(
         Text(
             text = status.badge,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.8.sp
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp
             ),
             color = badgeColor
         )
     }
 }
 
+/**
+ * Loads the real team logo from `team.logoUrl` via Coil, falling back cleanly to a
+ * styled gradient monogram orb if the image is absent or fails to load.
+ */
 @Composable
 fun TeamBadgeOrb(
     team: Team,
-    size: Dp = 40.dp,
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    val extras = LocalHowzatColors.current
+    val logo = team.logoUrl
+    val bgColor = if (extras.isDark) Color(0xFF1F2735) else Color(0xFFF1F5F9)
+
+    if (!logo.isNullOrBlank()) {
+        SubcomposeAsyncImage(
+            model = logo,
+            contentDescription = "${team.name} logo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(bgColor, CircleShape)
+                .border(1.dp, extras.cardBorder, CircleShape),
+            loading = { TeamMonogramFallback(team, size) },
+            error = { TeamMonogramFallback(team, size) }
+        )
+    } else {
+        TeamMonogramFallback(team, size, modifier)
+    }
+}
+
+@Composable
+private fun TeamMonogramFallback(
+    team: Team,
+    size: Dp,
     modifier: Modifier = Modifier
 ) {
     val primary = Color(team.primaryColorHex)
@@ -100,18 +134,14 @@ fun TeamBadgeOrb(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(primary, secondary.copy(alpha = 0.85f))
-                )
-            )
-            .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+            .background(Brush.linearGradient(listOf(primary, secondary.copy(alpha = 0.85f))))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = team.code.take(3),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (size >= 44.dp) 11.sp else 9.sp,
+                fontSize = if (size >= 40.dp) 10.sp else 8.sp,
                 fontWeight = FontWeight.Black
             ),
             color = Color.White,
@@ -137,8 +167,8 @@ fun OverBallPills(
                 BallOutcomeType.SIX -> extras.sixAccent
                 BallOutcomeType.WICKET -> extras.wicketAccent
                 BallOutcomeType.DOT -> extras.subtleDivider
-                BallOutcomeType.WIDE, BallOutcomeType.NO_BALL -> extras.upcomingAccent.copy(alpha = 0.35f)
-                BallOutcomeType.RUN -> extras.liveAccent.copy(alpha = 0.24f)
+                BallOutcomeType.WIDE, BallOutcomeType.NO_BALL -> extras.upcomingAccent.copy(alpha = 0.3f)
+                BallOutcomeType.RUN -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
             }
             val fgColor = when (ball.outcome) {
                 BallOutcomeType.FOUR, BallOutcomeType.SIX, BallOutcomeType.WICKET -> Color.White

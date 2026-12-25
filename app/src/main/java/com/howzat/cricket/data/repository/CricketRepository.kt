@@ -8,13 +8,16 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.howzat.cricket.BuildConfig
 import com.howzat.cricket.data.api.CricketApiAdapter
 import com.howzat.cricket.data.api.CricketDataApiClient
+import com.howzat.cricket.data.model.ApiQuotaInfo
 import com.howzat.cricket.data.model.CricketMatch
+import com.howzat.cricket.data.model.FollowScope
 import com.howzat.cricket.data.model.Innings
 import com.howzat.cricket.data.model.MatchFilter
 import com.howzat.cricket.data.model.MatchStatus
 import com.howzat.cricket.data.model.Player
 import com.howzat.cricket.data.model.Team
 import com.howzat.cricket.data.model.WidgetFilter
+import com.howzat.cricket.ui.theme.AccentPalette
 import com.howzat.cricket.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore by preferencesDataStore(name = "howzat_prefs")
 
@@ -36,18 +41,23 @@ sealed interface LiveFeedState {
 }
 
 /**
- * 100% live data repository — NO mock seed data, NO simulation.
+ * 100% live data repository with:
+ * - `/v1/cricScore` primary feed (Live + Upcoming + Results + real team logos + quota info)
+ * - Per-format team following (`ALL`, `TEST`, `ODI`, `T20I`, `DOMESTIC`)
+ * - ThemeMode + AccentPalette persistence
  */
 class CricketRepository private constructor(
     private val appContext: Context,
     private val apiAdapter: CricketApiAdapter = CricketDataApiClient()
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
         val FAVORITE_MATCH_IDS = stringSetPreferencesKey("favorite_match_ids")
-        val FAVORITE_TEAM_IDS = stringSetPreferencesKey("favorite_team_ids")
+        val FOLLOWED_TEAMS_JSON = stringPreferencesKey("followed_teams_json")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
         val WIDGET_FILTER = stringPreferencesKey("widget_filter")
         val API_KEY = stringPreferencesKey("api_key")
         val BASE_URL = stringPreferencesKey("api_base_url")
@@ -58,6 +68,9 @@ class CricketRepository private constructor(
 
     private val _feedState = MutableStateFlow<LiveFeedState>(LiveFeedState.NeedsApiKey)
     val feedState: StateFlow<LiveFeedState> = _feedState.asStateFlow()
+
+    private val _quotaInfo = MutableStateFlow(ApiQuotaInfo())
+    val quotaInfo: StateFlow<ApiQuotaInfo> = _quotaInfo.asStateFlow()
 
     private val _teams = MutableStateFlow<List<Team>>(emptyList())
     val teams: StateFlow<List<Team>> = _teams.asStateFlow()
@@ -71,11 +84,15 @@ class CricketRepository private constructor(
     private val _favoriteMatchIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteMatchIds: StateFlow<Set<String>> = _favoriteMatchIds.asStateFlow()
 
-    private val _favoriteTeamIds = MutableStateFlow<Set<String>>(emptySet())
-    val favoriteTeamIds: StateFlow<Set<String>> = _favoriteTeamIds.asStateFlow()
+    // teamId -> Set of FollowScope (ALL, TEST, ODI, T20I, DOMESTIC)
+    private val _followedTeams = MutableStateFlow<Map<String, Set<FollowScope>>>(emptyMap())
+    val followedTeams: StateFlow<Map<String, Set<FollowScope>>> = _followedTeams.asStateFlow()
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _accentPalette = MutableStateFlow(AccentPalette.COBALT)
+    val accentPalette: StateFlow<AccentPalette> = _accentPalette.asStateFlow()
 
     private val _widgetFilter = MutableStateFlow(WidgetFilter.ALL)
     val widgetFilter: StateFlow<WidgetFilter> = _widgetFilter.asStateFlow()
@@ -100,9 +117,17 @@ class CricketRepository private constructor(
         runCatching {
             val prefs = appContext.dataStore.data.first()
             prefs[Keys.FAVORITE_MATCH_IDS]?.let { _favoriteMatchIds.value = it }
-            prefs[Keys.FAVORITE_TEAM_IDS]?.let { _favoriteTeamIds.value = it }
+            prefs[Keys.FOLLOWED_TEAMS_JSON]?.let { raw ->
+                val decoded = json.decodeFromString<Map<String, List<String>>>(raw)
+                _followedTeams.value = decoded.mapValues { (_, list) ->
+                    list.mapNotNull { runCatching { FollowScope.valueOf(it) }.getOrNull() }.toSet()
+                }.filterValues { it.isNotEmpty() }
+            }
             prefs[Keys.THEME_MODE]?.let { mode ->
                 _themeMode.value = runCatching { ThemeMode.valueOf(mode) }.getOrDefault(ThemeMode.SYSTEM)
+            }
+            prefs[Keys.ACCENT_PALETTE]?.let { pal ->
+                _accentPalette.value = runCatching { AccentPalette.valueOf(pal) }.getOrDefault(AccentPalette.COBALT)
             }
             prefs[Keys.WIDGET_FILTER]?.let { f ->
                 _widgetFilter.value = runCatching { WidgetFilter.valueOf(f) }.getOrDefault(WidgetFilter.ALL)
@@ -114,7 +139,7 @@ class CricketRepository private constructor(
 
     private suspend fun startPollingLoop() {
         while (true) {
-            delay(60_000L) // Respect free-tier live API quotas while polling fresh scores
+            delay(120_000L) // Every 2 minutes to conserve free-tier 100 hits/day quota
             if (_apiKey.value.isNotBlank()) {
                 refreshNow()
             }
@@ -131,17 +156,20 @@ class CricketRepository private constructor(
         }
 
         _feedState.value = LiveFeedState.Loading
-        val result = apiAdapter.fetchCurrentMatches(key, _baseUrl.value)
+        val result = apiAdapter.fetchLiveAndUpcomingMatches(key, _baseUrl.value)
         result.fold(
-            onSuccess = { liveMatches ->
-                _matches.value = liveMatches
-                _teams.value = liveMatches
+            onSuccess = { response ->
+                _matches.value = response.matches
+                if (response.quota.hitsLimit > 0) {
+                    _quotaInfo.value = response.quota
+                }
+                _teams.value = response.matches
                     .flatMap { listOf(it.homeTeam, it.awayTeam) }
                     .distinctBy { it.id }
                     .sortedBy { it.name }
                 _feedState.value = LiveFeedState.Live(
                     updatedAtMs = System.currentTimeMillis(),
-                    matchCount = liveMatches.size
+                    matchCount = response.matches.size
                 )
             },
             onFailure = { err ->
@@ -175,13 +203,11 @@ class CricketRepository private constructor(
     fun filteredWidgetMatches(filter: WidgetFilter = _widgetFilter.value): List<CricketMatch> {
         val all = _matches.value
         val favMatches = _favoriteMatchIds.value
-        val favTeams = _favoriteTeamIds.value
+        val follows = _followedTeams.value
         return when (filter) {
-            WidgetFilter.ALL -> all.sortedBy { statusOrder(it.status) }
+            WidgetFilter.ALL -> all
             WidgetFilter.LIVE -> all.filter { it.status == MatchStatus.LIVE }
-            WidgetFilter.FAVS -> all.filter {
-                it.id in favMatches || it.homeTeam.id in favTeams || it.awayTeam.id in favTeams
-            }.sortedBy { statusOrder(it.status) }
+            WidgetFilter.FAVS -> all.filter { isMatchFollowed(it, favMatches, follows) }
         }
     }
 
@@ -193,17 +219,45 @@ class CricketRepository private constructor(
         scope.launch { appContext.dataStore.edit { it[Keys.FAVORITE_MATCH_IDS] = next } }
     }
 
-    fun toggleFavoriteTeam(teamId: String) {
-        val next = _favoriteTeamIds.value.toMutableSet().apply {
-            if (!add(teamId)) remove(teamId)
+    fun toggleTeamFollowScope(teamId: String, followScope: FollowScope) {
+        val currentMap = _followedTeams.value.toMutableMap()
+        val currentScopes = currentMap[teamId]?.toMutableSet() ?: mutableSetOf()
+
+        if (followScope == FollowScope.ALL) {
+            if (FollowScope.ALL in currentScopes) {
+                currentMap.remove(teamId)
+            } else {
+                currentMap[teamId] = setOf(FollowScope.ALL)
+            }
+        } else {
+            // Turning on/off an individual format (TEST, ODI, T20I, DOMESTIC)
+            if (FollowScope.ALL in currentScopes) {
+                currentScopes.remove(FollowScope.ALL)
+                currentScopes.addAll(
+                    setOf(FollowScope.TEST, FollowScope.ODI, FollowScope.T20I, FollowScope.DOMESTIC)
+                        .minus(followScope)
+                )
+            } else if (!currentScopes.add(followScope)) {
+                currentScopes.remove(followScope)
+            }
+            if (currentScopes.isEmpty()) currentMap.remove(teamId) else currentMap[teamId] = currentScopes
         }
-        _favoriteTeamIds.value = next
-        scope.launch { appContext.dataStore.edit { it[Keys.FAVORITE_TEAM_IDS] = next } }
+
+        _followedTeams.value = currentMap
+        val serializable = currentMap.mapValues { (_, set) -> set.map { it.name } }
+        scope.launch {
+            appContext.dataStore.edit { it[Keys.FOLLOWED_TEAMS_JSON] = json.encodeToString(serializable) }
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
         scope.launch { appContext.dataStore.edit { it[Keys.THEME_MODE] = mode.name } }
+    }
+
+    fun setAccentPalette(palette: AccentPalette) {
+        _accentPalette.value = palette
+        scope.launch { appContext.dataStore.edit { it[Keys.ACCENT_PALETTE] = palette.name } }
     }
 
     fun setWidgetFilter(filter: WidgetFilter) {
@@ -235,11 +289,24 @@ class CricketRepository private constructor(
             }
         }
 
+        fun isMatchFollowed(
+            match: CricketMatch,
+            favoriteMatchIds: Set<String>,
+            followedTeams: Map<String, Set<FollowScope>>
+        ): Boolean {
+            if (match.id in favoriteMatchIds) return true
+            val scope = match.format.toFollowScope()
+            val homeScopes = followedTeams[match.homeTeam.id].orEmpty()
+            val awayScopes = followedTeams[match.awayTeam.id].orEmpty()
+            return FollowScope.ALL in homeScopes || scope in homeScopes ||
+                FollowScope.ALL in awayScopes || scope in awayScopes
+        }
+
         fun filterMatches(
             matches: List<CricketMatch>,
             filter: MatchFilter,
             favoriteMatchIds: Set<String>,
-            favoriteTeamIds: Set<String>
+            followedTeams: Map<String, Set<FollowScope>>
         ): List<CricketMatch> {
             val base = when (filter) {
                 MatchFilter.ALL -> matches
@@ -249,7 +316,7 @@ class CricketRepository private constructor(
             }
             return base.sortedWith(
                 compareByDescending<CricketMatch> {
-                    it.id in favoriteMatchIds || it.homeTeam.id in favoriteTeamIds || it.awayTeam.id in favoriteTeamIds
+                    isMatchFollowed(it, favoriteMatchIds, followedTeams)
                 }.thenBy { statusOrder(it.status) }
             )
         }

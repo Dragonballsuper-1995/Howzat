@@ -256,7 +256,7 @@ fun MaterialGlassFloatingToolbarWithFab(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onSelect(item.route) }
-                        .padding(horizontal = if (selected) 16.dp else 14.dp),
+                        .padding(horizontal = if (selected) 12.dp else 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -264,13 +264,13 @@ fun MaterialGlassFloatingToolbarWithFab(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = fg,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                     if (selected) {
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
                             text = item.label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = fg,
                             maxLines = 1
                         )

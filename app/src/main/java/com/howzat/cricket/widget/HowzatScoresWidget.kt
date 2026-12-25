@@ -46,36 +46,36 @@ private val COMPACT_SIZE = DpSize(240.dp, 120.dp)
 private val EXPANDED_SIZE = DpSize(260.dp, 260.dp)
 
 private val BgSurface = ColorProvider(
-    day = Color(0xF2F3F8F5),
-    night = Color(0xEB080E18)
+    day = Color(0xF5F5F7FA),
+    night = Color(0xF00D1117)
 )
 private val CardSurface = ColorProvider(
     day = Color(0xFFFFFFFF),
-    night = Color(0xFF121C2B)
+    night = Color(0xFF161D28)
 )
 private val PrimaryInk = ColorProvider(
-    day = Color(0xFF0B1220),
-    night = Color(0xFFF8FAFC)
+    day = Color(0xFF111827),
+    night = Color(0xFFF3F5F8)
 )
 private val SecondaryInk = ColorProvider(
-    day = Color(0xFF475569),
-    night = Color(0xFF94A3B8)
+    day = Color(0xFF4B5563),
+    night = Color(0xFF9BA5B4)
 )
 private val EmeraldAccent = ColorProvider(
-    day = Color(0xFF0A8754),
-    night = Color(0xFF16E39A)
+    day = Color(0xFFDC2626),
+    night = Color(0xFFEF4444)
 )
 private val UpcomingAccent = ColorProvider(
-    day = Color(0xFF6D28D9),
-    night = Color(0xFFA78BFA)
+    day = Color(0xFF1D4ED8),
+    night = Color(0xFF4F8EF7)
 )
 private val PillActiveBg = ColorProvider(
-    day = Color(0xFFD1FAE5),
-    night = Color(0xFF0A3A2A)
+    day = Color(0xFFDBEAFE),
+    night = Color(0xFF1A2942)
 )
 private val PillInactiveBg = ColorProvider(
-    day = Color(0xFFE2E8F0),
-    night = Color(0xFF1E293B)
+    day = Color(0xFFE5E9F0),
+    night = Color(0xFF202938)
 )
 
 class HowzatScoresWidget : GlanceAppWidget() {
