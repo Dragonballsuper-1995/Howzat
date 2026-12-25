@@ -27,30 +27,29 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.8"
 
-      - name: Run unit tests & build APK
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Run unit tests & build release APK
+        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
       - name: Prepare APK artifact
-        run: cp app/build/outputs/apk/debug/app-debug.apk Howzat-${{ github.event.inputs.tag || github.ref_name }}-debug.apk
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          cp app/build/outputs/apk/release/app-release.apk "Howzat-${TAG}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Howzat-APK
-          path: Howzat-*-debug.apk
+          path: Howzat-*.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: Howzat ${{ github.event.inputs.tag || github.ref_name }}
-          files: Howzat-*-debug.apk
+          files: Howzat-*.apk
           generate_release_notes: true
