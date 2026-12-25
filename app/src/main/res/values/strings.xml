@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Howzat</string>
+    <string name="widget_name">Howzat Live Scores</string>
+    <string name="widget_description">Scrollable live cricket scores, upcoming fixtures, and pinned favorites with instant match details.</string>
+</resources>
